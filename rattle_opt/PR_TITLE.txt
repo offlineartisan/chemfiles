@@ -1,0 +1,1 @@
+Reuse row-0 cofactors and outline cold error path in Matrix3D::invert()
