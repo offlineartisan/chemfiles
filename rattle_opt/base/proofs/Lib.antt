@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.chemfiles_base.specs use hypot64_spec
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from RattleIeee.Float use Float, canonicalize
+from native.List use elements, lengths
+from std.Path use ◌≡◌
+
+pub hypot64_canon_l : (x y : Float) → hypot64_spec (canonicalize x) y ≡ hypot64_spec x y
+hypot64_canon_l x y = grind
+
+pub ruleset default_tactic = (with_elements, auto, canon, lanes, elements, lengths, hypot64_canon_l)

@@ -1,0 +1,17 @@
+-- Regime B binary64 specifications for chemfiles 3D vector dot product and norms.
+-- Reuses `@rattle_dsp_proofs//dsp_core` (`dot3_fma64`, `clane_f64`, `lane_f64`) and
+-- `@rattle_dsp_proofs//math_f64` (`hypot64_spec`) with zero duplication.
+
+pub from Rattle.dsp_core.specs.Dot use dot3_fma64
+pub from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
+pub from Rattle.math_f64.specs use hypot64_spec
+from RattleIeee.Arithmetic use sqrt
+from RattleIeee.Float use Float, binary64
+
+-- Fused 3D Euclidean norm: `sqrt(dot3_fma64(x, y, z, x, y, z))`.
+abbrev pub norm3_fma64 : Float → Float → Float → Float
+norm3_fma64 x y z = sqrt binary64 (dot3_fma64 x y z x y z)
+
+-- Overflow/underflow-safe 3D Euclidean norm composed from binary64 `hypot`.
+abbrev pub norm3_hypot64 : Float → Float → Float → Float
+norm3_hypot64 x y z = hypot64_spec (hypot64_spec x y) z

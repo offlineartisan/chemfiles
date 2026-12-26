@@ -1,0 +1,6 @@
+-- Specifications for AVX2 `f64x4` chemfiles batch 3D dot product & Euclidean norm.
+-- Reuses `chemfiles_base` and `@rattle_dsp_proofs//dsp_core` with zero duplication.
+
+pub from Rattle.chemfiles_base.specs use norm3_fma64
+pub from Rattle.dsp_core.specs.Dot use dot3_fma64
+pub from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64

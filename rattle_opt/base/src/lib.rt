@@ -1,0 +1,135 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Baseline scalar proved 3D vector dot product and Euclidean norm kernels for chemfiles.
+//! Reuses `@rattle_dsp_proofs//dsp_core::{dot3_fma64, sqrt64_total}` and
+//! `@rattle_dsp_proofs//math_f64::hypot_f64_scalar`.
+
+use dsp_core::{dot3_fma64, sqrt64_total};
+use math_f64::hypot_f64_scalar;
+
+ghost { from RattleIeee.Float use canonicalize };
+
+/// Scalar fused 3D dot product `fma(az, bz, fma(ay, by, ax * bx))`.
+#[inline(always)]
+pub fn dot3_scalar(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) -> f64
+    ensures { canonicalize result ≡ specs.dot3_fma64 ax ay az bx by bz }
+{
+    dot3_fma64(ax, ay, az, bx, by, bz)
+}
+
+/// Scalar 3D Euclidean norm `sqrt(dot3_fma64(x, y, z, x, y, z))`.
+#[inline(always)]
+pub fn norm3_scalar(x: f64, y: f64, z: f64) -> f64
+    ensures { canonicalize result ≡ specs.norm3_fma64 x y z }
+{
+    sqrt64_total(dot3_fma64(x, y, z, x, y, z))
+}
+
+/// Scalar overflow/underflow-safe 3D Euclidean norm `hypot(hypot(x, y), z)`.
+#[inline(always)]
+pub fn norm3_safe_scalar(x: f64, y: f64, z: f64) -> f64
+    ensures { canonicalize result ≡ specs.norm3_hypot64 x y z }
+{
+    hypot_f64_scalar(hypot_f64_scalar(x, y), z)
+}
+
+/// Scalar SoA batch 3D dot product.
+pub fn dot3_batch_scalar(
+    ax: &[f64],
+    ay: &[f64],
+    az: &[f64],
+    bx: &[f64],
+    by: &[f64],
+    bz: &[f64],
+    out: &mut [f64],
+)
+    requires { length ax.now ≡ length out.old }
+    requires { length ay.now ≡ length out.old }
+    requires { length az.now ≡ length out.old }
+    requires { length bx.now ≡ length out.old }
+    requires { length by.now ≡ length out.old }
+    requires { length bz.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.dot3_fma64
+                (specs.lane_f64 ax.now k) (specs.lane_f64 ay.now k) (specs.lane_f64 az.now k)
+                (specs.lane_f64 bx.now k) (specs.lane_f64 by.now k) (specs.lane_f64 bz.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = dot3_scalar(ax[i], ay[i], az[i], bx[i], by[i], bz[i]);
+        i += 1;
+    }
+}
+
+/// Scalar SoA batch 3D Euclidean norm.
+pub fn norm3_batch_scalar(x: &[f64], y: &[f64], z: &[f64], out: &mut [f64])
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { length z.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.norm3_fma64
+                (specs.lane_f64 x.now k) (specs.lane_f64 y.now k) (specs.lane_f64 z.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = norm3_scalar(x[i], y[i], z[i]);
+        i += 1;
+    }
+}
+
+/// Scalar SoA batch overflow/underflow-safe 3D Euclidean norm.
+pub fn norm3_safe_batch_scalar(x: &[f64], y: &[f64], z: &[f64], out: &mut [f64])
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { length z.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.norm3_hypot64
+                (specs.lane_f64 x.now k) (specs.lane_f64 y.now k) (specs.lane_f64 z.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = norm3_safe_scalar(x[i], y[i], z[i]);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_base_dot3_and_norm3() {
+    let d = dot3_scalar(1.0, 2.0, 3.0, 4.0, -5.0, 6.0);
+    assert!(d == 12.0);
+    let n = norm3_scalar(3.0, 4.0, 12.0);
+    assert!(n == 13.0);
+    let ns = norm3_safe_scalar(3.0, 4.0, 12.0);
+    assert!(ns == 13.0);
+    let big = norm3_safe_scalar(1.0e160, 0.0, 0.0);
+    assert!(big == 1.0e160);
+    let small = norm3_safe_scalar(0.0, 0.0, 1.0e-170);
+    assert!(small == 1.0e-170);
+
+    let ax = [1.0, 3.0, 0.0];
+    let ay = [2.0, 4.0, 0.0];
+    let az = [3.0, 12.0, 0.0];
+    let mut out = [0.0; 3];
+    dot3_batch_scalar(&ax, &ay, &az, &ax, &ay, &az, &mut out);
+    assert!(out[0] == 14.0 && out[1] == 169.0 && out[2] == 0.0);
+    norm3_batch_scalar(&ax, &ay, &az, &mut out);
+    assert!(out[1] == 13.0 && out[2] == 0.0);
+    norm3_safe_batch_scalar(&ax, &ay, &az, &mut out);
+    assert!(out[1] == 13.0 && out[2] == 0.0);
+}

@@ -1,0 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.chemfiles_opt.crate.given use dot3_batch_f64x4-given, norm3_batch_f64x4-given
+from Rattle.chemfiles_opt.specs use clane_f64, dot3_fma64, lane_f64, norm3_fma64
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub dot3_batch_f64x4 {𝓁} : dot3_batch_f64x4-given {𝓁, _}
+dot3_batch_f64x4 = record {
+  vec4 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out.old k
+          ≡ dot3_fma64
+              (lane_f64 now.ax.now k) (lane_f64 now.ay.now k) (lane_f64 now.az.now k)
+              (lane_f64 now.bx.now k) (lane_f64 now.by.now k) (lane_f64 now.bz.now k));
+  vec4-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out.old k
+          ≡ dot3_fma64
+              (lane_f64 now.ax.now k) (lane_f64 now.ay.now k) (lane_f64 now.az.now k)
+              (lane_f64 now.bx.now k) (lane_f64 now.by.now k) (lane_f64 now.bz.now k));
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub norm3_batch_f64x4 {𝓁} : norm3_batch_f64x4-given {𝓁, _}
+norm3_batch_f64x4 = record {
+  vec4 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out.old k
+          ≡ norm3_fma64 (lane_f64 now.x.now k) (lane_f64 now.y.now k) (lane_f64 now.z.now k));
+  vec4-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out.old k
+          ≡ norm3_fma64 (lane_f64 now.x.now k) (lane_f64 now.y.now k) (lane_f64 now.z.now k));
+  tail-measure = λ now. now.n - now.i;
+}

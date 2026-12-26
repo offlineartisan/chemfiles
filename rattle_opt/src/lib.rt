@@ -1,0 +1,110 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting proved `chemfiles_base` (scalar) and `chemfiles_opt`
+//! (AVX2 `f64x4` batch) 3D vector dot product and Euclidean norm kernels.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn chemfiles_rattle_dot3_scalar(
+    ax: f64, ay: f64, az: f64,
+    bx: f64, by: f64, bz: f64,
+) -> f64 {
+    chemfiles_base::dot3_scalar(ax, ay, az, bx, by, bz)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn chemfiles_rattle_norm3_scalar(x: f64, y: f64, z: f64) -> f64 {
+    chemfiles_base::norm3_scalar(x, y, z)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn chemfiles_rattle_norm3_safe_scalar(x: f64, y: f64, z: f64) -> f64 {
+    chemfiles_base::norm3_safe_scalar(x, y, z)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn chemfiles_rattle_dot3_base(
+    ax: &[f64],
+    ay: &[f64],
+    az: &[f64],
+    bx: &[f64],
+    by: &[f64],
+    bz: &[f64],
+    out: &mut [f64],
+)
+    requires { length ax.now ≡ length out.old }
+    requires { length ay.now ≡ length out.old }
+    requires { length az.now ≡ length out.old }
+    requires { length bx.now ≡ length out.old }
+    requires { length by.now ≡ length out.old }
+    requires { length bz.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    chemfiles_base::dot3_batch_scalar(ax, ay, az, bx, by, bz, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn chemfiles_rattle_dot3_opt(
+    ax: &[f64],
+    ay: &[f64],
+    az: &[f64],
+    bx: &[f64],
+    by: &[f64],
+    bz: &[f64],
+    out: &mut [f64],
+)
+    requires { length ax.now ≡ length out.old }
+    requires { length ay.now ≡ length out.old }
+    requires { length az.now ≡ length out.old }
+    requires { length bx.now ≡ length out.old }
+    requires { length by.now ≡ length out.old }
+    requires { length bz.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    chemfiles_opt::dot3_batch_f64x4(ax, ay, az, bx, by, bz, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn chemfiles_rattle_norm3_base(
+    x: &[f64],
+    y: &[f64],
+    z: &[f64],
+    out: &mut [f64],
+)
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { length z.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    chemfiles_base::norm3_batch_scalar(x, y, z, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn chemfiles_rattle_norm3_opt(
+    x: &[f64],
+    y: &[f64],
+    z: &[f64],
+    out: &mut [f64],
+)
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { length z.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    chemfiles_opt::norm3_batch_f64x4(x, y, z, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn chemfiles_rattle_norm3_safe_base(
+    x: &[f64],
+    y: &[f64],
+    z: &[f64],
+    out: &mut [f64],
+)
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { length z.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    chemfiles_base::norm3_safe_batch_scalar(x, y, z, out);
+}

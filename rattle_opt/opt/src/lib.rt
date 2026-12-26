@@ -1,0 +1,136 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Optimized 4-lane AVX2 `f64x4` batch 3D dot product & Euclidean norm kernels for chemfiles.
+//! Reuses `@rattle_dsp_proofs//dsp_core::{load_f64x4, store_f64x4, dot3_fma_f64x4}` and
+//! `chemfiles_base::{dot3_scalar, norm3_scalar}`.
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+use chemfiles_base::{dot3_scalar, norm3_scalar};
+use dsp_core::{dot3_fma_f64x4, load_f64x4, store_f64x4};
+
+/// 4-lane AVX2 `f64x4` 3D Euclidean norm `sqrt(dot3_fma_f64x4(x, y, z, x, y, z))`.
+#[inline(always)]
+pub fn norm3_fma_f64x4(vx: f64x4, vy: f64x4, vz: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l
+            ≡ specs.norm3_fma64
+                (specs.lane_f64 vx l) (specs.lane_f64 vy l) (specs.lane_f64 vz l)
+    }
+{
+    dot3_fma_f64x4(vx, vy, vz, vx, vy, vz).sqrt()
+}
+
+/// 4-lane AVX2 `f64x4` SoA batch 3D dot product (bit-exact `0 ULP` with `dot3_batch_scalar`).
+#[inline(never)]
+pub fn dot3_batch_f64x4(
+    ax: &[f64],
+    ay: &[f64],
+    az: &[f64],
+    bx: &[f64],
+    by: &[f64],
+    bz: &[f64],
+    out: &mut [f64],
+)
+    requires { length ax.now ≡ length out.old }
+    requires { length ay.now ≡ length out.old }
+    requires { length az.now ≡ length out.old }
+    requires { length bx.now ≡ length out.old }
+    requires { length by.now ≡ length out.old }
+    requires { length bz.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.dot3_fma64
+                (specs.lane_f64 ax.now k) (specs.lane_f64 ay.now k) (specs.lane_f64 az.now k)
+                (specs.lane_f64 bx.now k) (specs.lane_f64 by.now k) (specs.lane_f64 bz.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'vec4: while n - i >= 4 {
+        let vax = load_f64x4(ax, i);
+        let vay = load_f64x4(ay, i);
+        let vaz = load_f64x4(az, i);
+        let vbx = load_f64x4(bx, i);
+        let vby = load_f64x4(by, i);
+        let vbz = load_f64x4(bz, i);
+        let r = dot3_fma_f64x4(vax, vay, vaz, vbx, vby, vbz);
+        store_f64x4(out, i, r);
+        i += 4;
+    }
+    'tail: while i < n {
+        out[i] = dot3_scalar(ax[i], ay[i], az[i], bx[i], by[i], bz[i]);
+        i += 1;
+    }
+}
+
+/// 4-lane AVX2 `f64x4` SoA batch 3D Euclidean norm (bit-exact `0 ULP` with `norm3_batch_scalar`).
+#[inline(never)]
+pub fn norm3_batch_f64x4(x: &[f64], y: &[f64], z: &[f64], out: &mut [f64])
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    requires { length z.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.norm3_fma64
+                (specs.lane_f64 x.now k) (specs.lane_f64 y.now k) (specs.lane_f64 z.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'vec4: while n - i >= 4 {
+        let vx = load_f64x4(x, i);
+        let vy = load_f64x4(y, i);
+        let vz = load_f64x4(z, i);
+        let r = norm3_fma_f64x4(vx, vy, vz);
+        store_f64x4(out, i, r);
+        i += 4;
+    }
+    'tail: while i < n {
+        out[i] = norm3_scalar(x[i], y[i], z[i]);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_opt_f64x4_parity()
+    panics_only_if { ⊤ }
+{
+    let ax = [1.0, 3.0, -2.5, 0.0, 7.0, -1.25, 4.0];
+    let ay = [2.0, 4.0, 1.5, 0.0, -3.0, 2.5, 0.0];
+    let az = [3.0, 12.0, -0.5, 0.0, 2.0, -4.0, 3.0];
+    let bx = [4.0, 1.0, 0.5, 1.0, 2.0, 3.0, -1.0];
+    let by = [-5.0, 2.0, -3.0, 2.0, 1.0, -2.0, 5.0];
+    let bz = [6.0, -1.0, 4.0, 3.0, -4.0, 0.5, 2.0];
+
+    let mut d_base = [0.0; 7];
+    let mut d_opt = [0.0; 7];
+    chemfiles_base::dot3_batch_scalar(&ax, &ay, &az, &bx, &by, &bz, &mut d_base);
+    dot3_batch_f64x4(&ax, &ay, &az, &bx, &by, &bz, &mut d_opt);
+
+    let mut n_base = [0.0; 7];
+    let mut n_opt = [0.0; 7];
+    chemfiles_base::norm3_batch_scalar(&ax, &ay, &az, &mut n_base);
+    norm3_batch_f64x4(&ax, &ay, &az, &mut n_opt);
+
+    assert!(d_base[0].to_bits() == d_opt[0].to_bits());
+    assert!(d_base[1].to_bits() == d_opt[1].to_bits());
+    assert!(d_base[2].to_bits() == d_opt[2].to_bits());
+    assert!(d_base[3].to_bits() == d_opt[3].to_bits());
+    assert!(d_base[4].to_bits() == d_opt[4].to_bits());
+    assert!(d_base[5].to_bits() == d_opt[5].to_bits());
+    assert!(d_base[6].to_bits() == d_opt[6].to_bits());
+    assert!(n_base[0].to_bits() == n_opt[0].to_bits());
+    assert!(n_base[1].to_bits() == n_opt[1].to_bits());
+    assert!(n_base[2].to_bits() == n_opt[2].to_bits());
+    assert!(n_base[3].to_bits() == n_opt[3].to_bits());
+    assert!(n_base[4].to_bits() == n_opt[4].to_bits());
+    assert!(n_base[5].to_bits() == n_opt[5].to_bits());
+    assert!(n_base[6].to_bits() == n_opt[6].to_bits());
+}

@@ -1,0 +1,110 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌ as ◌+ℕ◌, ◌-◌ as ◌-ℕ◌, ◌<◌, ◌≤◌ as ◌≤ℕ◌
+use Rattle.chemfiles_opt.crate.needs
+from Rattle.chemfiles_opt.specs use clane_f64, dot3_fma64, lane_f64, norm3_fma64
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.dsp_core.specs.Lemmas.Canon use canon, sqrt-canon
+from Rattle.dsp_core.specs.Lemmas.ErrorExamples use dot3_fma64_near
+from Rattle.dsp_core.specs.Lemmas.ErrorFloats use IsFinite, huge, real, tiny
+from Rattle.dsp_core.specs.Lemmas.ErrorLinear use ◌≤±◌
+from Rattle.dsp_core.specs.Lemmas.Estimate use add_product, check, given, mul
+from Rattle.dsp_core.specs.Lemmas.Near use Near, Near-of-canon, Near-self, ulp
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use simd_sqrt64
+from RattleIeee.Arithmetic use sqrt
+from RattleIeee.Float use Float, binary64, canonical_nan, canonicalize
+from native.List use elements, length, lengths
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use whole, ◌*◌, ◌+◌, ◌≤◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, lanes, elements, lengths)
+
+-- Regime C forward-error bridge composing `dot3_batch_f64x4`'s canonicalized lane output with
+-- `dsp_core`'s `Near`/`Estimate` theorem (`dot3_fma64_near`): every lane of `dot3_batch_f64x4`
+-- satisfies `|fl - exact| <= 6 * ulp(binary64) * (s * t)` for inputs bounded by `s` and `t`.
+pub chemfiles_dot3_lane_near :
+    (res ax ay az bx by bz : Float) (s t : ℝ)
+    → canonicalize res ≡ dot3_fma64 ax ay az bx by bz
+    → IsFinite ax → IsFinite ay → IsFinite az
+    → IsFinite bx → IsFinite by → IsFinite bz
+    → (real ax ≤± s) × (real ay ≤± s) × (real az ≤± s)
+    → (real bx ≤± t) × (real by ≤± t) × (real bz ≤± t)
+    → (tiny ≤ s * t) × (whole 3 * (s * t) ≤ huge)
+    → Near (whole 3 * (s * t)) (whole 6 * ulp binary64 * (s * t))
+        res ((real ax * real bx + real ay * real by) + real az * real bz)
+chemfiles_dot3_lane_near res ax ay az bx by bz s t eq fax fay faz fbx fby fbz ba bb range =
+    Near-of-canon eq (dot3_fma64_near ax ay az bx by bz s t fax fay faz fbx fby fbz ba bb range)
+
+chemfiles_prefix4_step :
+    (spec : ℕ → Float) (out0 out1 v : List Float) (idx : ℕ)
+    → ((k : ℕ) → k < idx → clane_f64 out0 k ≡ spec k)
+    → ((l : ℕ) → l < 4 → clane_f64 v l ≡ spec (idx +ℕ l))
+    → ((l : ℕ) → l < 4 → lane_f64 out1 (idx +ℕ l) ≡ lane_f64 v l)
+    → ((k : ℕ) → k < idx → lane_f64 out1 k ≡ lane_f64 out0 k)
+    → (k : ℕ) → k < idx +ℕ 4 → clane_f64 out1 k ≡ spec k
+chemfiles_prefix4_step spec out0 out1 v idx hprev hv hins hbef k lt =
+    let c : (k < idx) ⊎ (idx ≤ℕ k) = omega in
+    elim c [
+      | inl lt_old ↦ ap canonicalize (hbef k lt_old) ∙ hprev k lt_old
+      | inr ge_old ↦
+          let l = k -ℕ idx in
+          let hl : l < 4 = omega only (lt, ge_old) in
+          let hk : idx +ℕ l ≡ k = omega only ge_old in
+          ap (clane_f64 out1) (sym hk) ∙ ap canonicalize (hins l hl) ∙ hv l hl ∙ ap spec hk
+    ]
+
+pub norm3_fma_f64x4-returns {𝓁} : needs.norm3_fma_f64x4-returns-goal {𝓁}
+norm3_fma_f64x4-returns known =
+    λ l lt.
+      let hsq = simd_sqrt64 known.dot3_fma_f64x4.result known.sqrt.result l known.sqrt.ensures.value omega in
+      let hdot = known.dot3_fma_f64x4.ensures.value l lt in
+      let hcan = sqrt-canon binary64 (lane_f64 known.dot3_fma_f64x4.result l) in
+      hsq ∙ sym hcan ∙ ap (sqrt binary64) hdot
+
+pub dot3_batch_f64x4-vec4-preserved {𝓁} : needs.dot3_batch_f64x4-vec4-preserved-goal {𝓁}
+dot3_batch_f64x4-vec4-preserved known =
+    let spec : ℕ → Float = λ k.
+          dot3_fma64
+            (lane_f64 known.args.ax.now k) (lane_f64 known.args.ay.now k) (lane_f64 known.args.az.now k)
+            (lane_f64 known.args.bx.now k) (lane_f64 known.args.by.now k) (lane_f64 known.args.bz.now k) in
+    let hv : (l : ℕ) → l < 4 → clane_f64 known.dot3_fma_f64x4-r.result l ≡ spec (known.vec4.i +ℕ l) =
+          λ l hl.
+            known.dot3_fma_f64x4-r.ensures.value l hl
+            ∙ grind_qf only (
+                known.load_f64x4-vax.ensures.value l hl,
+                known.load_f64x4-vay.ensures.value l hl,
+                known.load_f64x4-vaz.ensures.value l hl,
+                known.load_f64x4-vbx.ensures.value l hl,
+                known.load_f64x4-vby.ensures.value l hl,
+                known.load_f64x4-vbz.ensures.value l hl) in
+    ( omega
+    , omega
+    , λ k lt.
+        chemfiles_prefix4_step spec known.vec4.out known.borrow-store_f64x4.new known.dot3_fma_f64x4-r.result known.vec4.i
+          known.vec4.invariant.2 hv known.store_f64x4.ensures.inside known.store_f64x4.ensures.before
+          k (omega only (lt, known.i.is)) )
+
+pub norm3_batch_f64x4-vec4-preserved {𝓁} : needs.norm3_batch_f64x4-vec4-preserved-goal {𝓁}
+norm3_batch_f64x4-vec4-preserved known =
+    let spec : ℕ → Float = λ k.
+          norm3_fma64
+            (lane_f64 known.args.x.now k) (lane_f64 known.args.y.now k) (lane_f64 known.args.z.now k) in
+    let hv : (l : ℕ) → l < 4 → clane_f64 known.norm3_fma_f64x4-r.result l ≡ spec (known.vec4.i +ℕ l) =
+          λ l hl.
+            known.norm3_fma_f64x4-r.ensures.value l hl
+            ∙ grind_qf only (
+                known.load_f64x4-vx.ensures.value l hl,
+                known.load_f64x4-vy.ensures.value l hl,
+                known.load_f64x4-vz.ensures.value l hl) in
+    ( omega
+    , omega
+    , λ k lt.
+        chemfiles_prefix4_step spec known.vec4.out known.borrow-store_f64x4.new known.norm3_fma_f64x4-r.result known.vec4.i
+          known.vec4.invariant.2 hv known.store_f64x4.ensures.inside known.store_f64x4.ensures.before
+          k (omega only (lt, known.i.is)) )
