@@ -3,6 +3,8 @@
 
 #include <catch.hpp>
 #include "chemfiles.hpp"
+#include "chemfiles/periodic_table.hpp"
+#include "chemfiles/utils.hpp"
 using namespace chemfiles;
 
 TEST_CASE("Use the Atom type") {
@@ -150,5 +152,97 @@ TEST_CASE("Use the Atom type") {
         CHECK_FALSE(atom.get<Property::BOOL>("fizz"));
         CHECK_FALSE(atom.get<Property::STRING>("fizz"));
         CHECK_FALSE(atom.get<Property::DOUBLE>("fizz"));
+    }
+}
+
+TEST_CASE("Periodic table lookup") {
+    SECTION("All entries and case variants") {
+        for (const auto& entry : PERIODIC_TABLE) {
+            const auto& key = entry.first;
+            auto found = find_in_periodic_table(key);
+            REQUIRE(found);
+            CHECK(&(*found) == &entry.second);
+
+            if (key.size() == 1) {
+                std::string lower(1, to_ascii_lowercase(key[0]));
+                auto lower_found = find_in_periodic_table(lower);
+                REQUIRE(lower_found);
+                CHECK(&(*lower_found) == &entry.second);
+            } else if (key.size() == 2) {
+                const char c0_up = to_ascii_uppercase(key[0]);
+                const char c0_lo = to_ascii_lowercase(key[0]);
+                const char c1_up = to_ascii_uppercase(key[1]);
+                const char c1_lo = to_ascii_lowercase(key[1]);
+                for (const std::string& variant : {
+                    std::string{c0_up, c1_up},
+                    std::string{c0_lo, c1_lo},
+                    std::string{c0_lo, c1_up},
+                }) {
+                    auto var_found = find_in_periodic_table(variant);
+                    REQUIRE(var_found);
+                    CHECK(&(*var_found) == &entry.second);
+                }
+            }
+        }
+    }
+
+    SECTION("Exhaustive 1-byte and 2-byte parity with PERIODIC_TABLE") {
+        auto reference_lookup = [](const std::string& type) -> const AtomicData* {
+            std::string key = type;
+            if (key.size() == 1) {
+                key[0] = to_ascii_uppercase(key[0]);
+            } else if (key.size() == 2) {
+                key[0] = to_ascii_uppercase(key[0]);
+                key[1] = to_ascii_lowercase(key[1]);
+            }
+            auto it = PERIODIC_TABLE.find(key);
+            return it == PERIODIC_TABLE.end() ? nullptr : &it->second;
+        };
+
+        CHECK_FALSE(find_in_periodic_table(""));
+
+        for (int a = 0; a < 256; ++a) {
+            std::string s(1, static_cast<char>(a));
+            auto got = find_in_periodic_table(s);
+            const auto* expected = reference_lookup(s);
+            CHECK((got ? &(*got) : nullptr) == expected);
+        }
+
+        for (int a = 0; a < 256; ++a) {
+            for (int b = 0; b < 256; ++b) {
+                std::string s;
+                s.push_back(static_cast<char>(a));
+                s.push_back(static_cast<char>(b));
+                auto got = find_in_periodic_table(s);
+                const auto* expected = reference_lookup(s);
+                CHECK((got ? &(*got) : nullptr) == expected);
+            }
+        }
+    }
+
+    SECTION("Three-character and longer names") {
+        auto uut = find_in_periodic_table("Uut");
+        REQUIRE(uut);
+        CHECK(uut->number.value() == 113);
+        auto uup = find_in_periodic_table("Uup");
+        REQUIRE(uup);
+        CHECK(uup->number.value() == 115);
+        auto uus = find_in_periodic_table("Uus");
+        REQUIRE(uus);
+        CHECK(uus->number.value() == 117);
+        auto uuo = find_in_periodic_table("Uuo");
+        REQUIRE(uuo);
+        CHECK(uuo->number.value() == 118);
+
+        // Length > 2 lookups are case-sensitive in chemfiles
+        CHECK_FALSE(find_in_periodic_table("uut"));
+        CHECK_FALSE(find_in_periodic_table("UUT"));
+        CHECK_FALSE(find_in_periodic_table("uuo"));
+        CHECK_FALSE(find_in_periodic_table("UUO"));
+        CHECK_FALSE(find_in_periodic_table("Uux"));
+        CHECK_FALSE(find_in_periodic_table("HW1"));
+        CHECK_FALSE(find_in_periodic_table("CG1"));
+        CHECK_FALSE(find_in_periodic_table("UuoX"));
+        CHECK_FALSE(find_in_periodic_table("DUMMY"));
     }
 }
